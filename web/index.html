@@ -38,11 +38,10 @@
           <summary>進階設定：攝影機</summary>
           <div class="camera-settings">
             <label class="field">
-              <span>辨識使用的攝影機</span>
+              <span>辨識使用的鏡頭</span>
               <select id="camera-picker"></select>
             </label>
-            <button id="camera-refresh" class="secondary-button" type="button">重新偵測攝影機</button>
-            <p id="camera-help" class="hint">首次使用會要求攝影機權限；請使用 HTTPS 或 localhost。</p>
+            <p id="camera-help" class="hint">手機通常可選前置或後置鏡頭；桌面會使用預設攝影機。</p>
           </div>
         </details>
 
@@ -63,6 +62,7 @@
         <p id="ringing-status" class="status" role="status" aria-live="polite">正在啟動攝影機與辨識…</p>
         <p id="elapsed" class="elapsed">已經過 0 秒</p>
         <video id="camera-preview" autoplay muted playsinline></video>
+        <button id="switch-camera" class="secondary-button" type="button">切換前後鏡頭</button>
         <button id="confirm-alarm" class="primary-button" type="button" disabled>確認並回到設定畫面</button>
       </div>
     </dialog>

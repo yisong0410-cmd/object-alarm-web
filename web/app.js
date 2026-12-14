@@ -6,7 +6,6 @@ const elements = {
   alarmTime: document.getElementById("alarm-time"),
   objectPicker: document.getElementById("object-picker"),
   cameraPicker: document.getElementById("camera-picker"),
-  cameraRefresh: document.getElementById("camera-refresh"),
   cameraHelp: document.getElementById("camera-help"),
   toggleAlarm: document.getElementById("toggle-alarm"),
   status: document.getElementById("status"),
@@ -15,6 +14,7 @@ const elements = {
   ringingStatus: document.getElementById("ringing-status"),
   elapsed: document.getElementById("elapsed"),
   preview: document.getElementById("camera-preview"),
+  switchCamera: document.getElementById("switch-camera"),
   confirm: document.getElementById("confirm-alarm"),
 };
 
@@ -24,8 +24,7 @@ class AlarmWebApp {
     this.selectedDays = [];
     this.selectedItemId = 0;
     this.selectedItemLabel = "";
-    this.cameraDeviceId = "";
-    this.savedCameraDeviceId = "";
+    this.cameraFacingMode = "user";
     this.stream = null;
     this.detector = new YoloDetector();
     this.detectTimer = null;
@@ -37,13 +36,13 @@ class AlarmWebApp {
     this._bind();
     this._renderOptions();
     this._restoreState();
-    this._refreshCameras();
+    this._renderCameraOptions();
     window.setInterval(() => this._checkAlarm(), 250);
   }
 
   _bind() {
     elements.toggleAlarm.addEventListener("click", () => this._toggleAlarm());
-    elements.cameraRefresh.addEventListener("click", () => this._refreshCameras());
+    elements.switchCamera.addEventListener("click", () => this._switchCamera());
     elements.confirm.addEventListener("click", () => this._confirmAlarm());
     elements.dialog.addEventListener("cancel", (event) => event.preventDefault());
   }
@@ -84,41 +83,25 @@ class AlarmWebApp {
         checkbox.checked = saved.days.includes(Number(checkbox.value));
       });
     }
-    if (saved.cameraDeviceId) {
-      this.savedCameraDeviceId = saved.cameraDeviceId;
+    if (saved.cameraFacingMode === "environment") {
+      this.cameraFacingMode = "environment";
+      elements.cameraPicker.value = "environment";
     }
   }
 
-  async _refreshCameras() {
-    elements.cameraHelp.textContent = "正在取得攝影機清單…";
-    try {
-      const temporary = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
-      temporary.getTracks().forEach((track) => track.stop());
-      const devices = await navigator.mediaDevices.enumerateDevices();
-      const cameras = devices.filter((device) => device.kind === "videoinput");
-      elements.cameraPicker.replaceChildren();
-      cameras.forEach((camera, index) => {
-        const option = document.createElement("option");
-        option.value = camera.deviceId;
-        option.textContent = camera.label || `攝影機 ${index + 1}`;
-        elements.cameraPicker.append(option);
-      });
-      if (this.savedCameraDeviceId) {
-        const savedIndex = cameras.findIndex(
-          (camera) => camera.deviceId === this.savedCameraDeviceId,
-        );
-        if (savedIndex >= 0) {
-          elements.cameraPicker.selectedIndex = savedIndex;
-        }
-      }
-      if (!cameras.length) {
-        elements.cameraHelp.textContent = "沒有偵測到攝影機。";
-      } else {
-        elements.cameraHelp.textContent = `偵測到 ${cameras.length} 個攝影機。`;
-      }
-    } catch (error) {
-      elements.cameraHelp.textContent = `攝影機權限或裝置錯誤：${error.message}`;
-    }
+  _renderCameraOptions() {
+    const options = [
+      { value: "user", label: "前置鏡頭" },
+      { value: "environment", label: "後置鏡頭" },
+    ];
+    elements.cameraPicker.replaceChildren();
+    options.forEach((optionData) => {
+      const option = document.createElement("option");
+      option.value = optionData.value;
+      option.textContent = optionData.label;
+      elements.cameraPicker.append(option);
+    });
+    elements.cameraPicker.value = this.cameraFacingMode;
   }
 
   _toggleAlarm() {
@@ -140,16 +123,13 @@ class AlarmWebApp {
       );
       this.selectedItemId = Number(elements.objectPicker.value);
       this.selectedItemLabel = elements.objectPicker.selectedOptions[0].textContent;
-      this.cameraDeviceId = elements.cameraPicker.value;
-      if (!this.cameraDeviceId) {
-        throw new Error("請先選擇攝影機，或按重新偵測。");
-      }
+      this.cameraFacingMode = elements.cameraPicker.value;
 
       localStorage.setItem("object-alarm-settings", JSON.stringify({
         time: elements.alarmTime.value,
         objectId: this.selectedItemId,
         days: this.selectedDays,
-        cameraDeviceId: this.cameraDeviceId,
+        cameraFacingMode: this.cameraFacingMode,
       }));
       this._prepareAudio();
       this._setControlsEnabled(false);
@@ -172,7 +152,6 @@ class AlarmWebApp {
     elements.alarmTime.disabled = !enabled;
     elements.objectPicker.disabled = !enabled;
     elements.cameraPicker.disabled = !enabled;
-    elements.cameraRefresh.disabled = !enabled;
     elements.weekdayOptions.querySelectorAll("input").forEach((checkbox) => {
       checkbox.disabled = !enabled;
     });
@@ -217,13 +196,52 @@ class AlarmWebApp {
       this.stream.getTracks().forEach((track) => track.stop());
     }
     this.stream = await navigator.mediaDevices.getUserMedia({
-      video: this.cameraDeviceId
-        ? { deviceId: { exact: this.cameraDeviceId }, width: 640, height: 480 }
-        : { width: 640, height: 480 },
+      video: {
+        facingMode: { ideal: this.cameraFacingMode },
+        width: { ideal: 640 },
+        height: { ideal: 480 },
+      },
       audio: false,
     });
+    this._applyPreviewMirror();
     elements.preview.srcObject = this.stream;
     await elements.preview.play();
+  }
+
+  async _switchCamera() {
+    const nextFacingMode =
+      this.cameraFacingMode === "user" ? "environment" : "user";
+    this.cameraFacingMode = nextFacingMode;
+    elements.cameraPicker.value = nextFacingMode;
+    this._saveCameraFacingMode();
+    elements.ringingStatus.textContent =
+      nextFacingMode === "user" ? "正在切換至前置鏡頭…" : "正在切換至後置鏡頭…";
+    try {
+      await this._openCamera();
+      elements.ringingStatus.textContent =
+        nextFacingMode === "user" ? "目前使用前置鏡頭。" : "目前使用後置鏡頭。";
+    } catch (error) {
+      this.cameraFacingMode =
+        nextFacingMode === "user" ? "environment" : "user";
+      elements.cameraPicker.value = this.cameraFacingMode;
+      this._applyPreviewMirror();
+      elements.ringingStatus.textContent = `切換鏡頭失敗：${error.message}`;
+    }
+  }
+
+  _applyPreviewMirror() {
+    elements.preview.classList.toggle(
+      "front-camera",
+      this.cameraFacingMode === "user",
+    );
+  }
+
+  _saveCameraFacingMode() {
+    const saved = JSON.parse(
+      localStorage.getItem("object-alarm-settings") || "{}",
+    );
+    saved.cameraFacingMode = this.cameraFacingMode;
+    localStorage.setItem("object-alarm-settings", JSON.stringify(saved));
   }
 
   async _detectOnce() {
