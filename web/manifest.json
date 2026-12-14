@@ -1,0 +1,9 @@
+{
+  "name": "物品掃描鬧鐘",
+  "short_name": "掃描鬧鐘",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#eef2ff",
+  "theme_color": "#172554",
+  "lang": "zh-Hant"
+}

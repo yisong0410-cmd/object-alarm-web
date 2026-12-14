@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#172554">
+    <title>物品掃描鬧鐘</title>
+    <link rel="manifest" href="./manifest.json">
+    <link rel="stylesheet" href="./styles.css">
+  </head>
+  <body>
+    <main class="app-shell">
+      <header class="app-header">
+        <p class="eyebrow">網站版</p>
+        <h1>物品掃描鬧鐘</h1>
+        <p class="subtitle">設定週期時間，鬧鐘響起後，用攝影機掃描指定物品才會關閉。</p>
+      </header>
+
+      <section class="card" aria-labelledby="schedule-heading">
+        <h2 id="schedule-heading">鬧鐘設定</h2>
+
+        <fieldset>
+          <legend>星期（可多選）</legend>
+          <div id="weekday-options" class="weekday-grid"></div>
+        </fieldset>
+
+        <label class="field">
+          <span>鬧鐘時間（時：分）</span>
+          <input id="alarm-time" type="time" required>
+        </label>
+
+        <label class="field">
+          <span>解除鬧鐘需要掃描的物品</span>
+          <select id="object-picker"></select>
+        </label>
+
+        <details id="camera-settings">
+          <summary>進階設定：攝影機</summary>
+          <div class="camera-settings">
+            <label class="field">
+              <span>辨識使用的攝影機</span>
+              <select id="camera-picker"></select>
+            </label>
+            <button id="camera-refresh" class="secondary-button" type="button">重新偵測攝影機</button>
+            <p id="camera-help" class="hint">首次使用會要求攝影機權限；請使用 HTTPS 或 localhost。</p>
+          </div>
+        </details>
+
+        <button id="toggle-alarm" class="primary-button" type="button">設定鬧鐘</button>
+        <p id="status" class="status" role="status" aria-live="polite">請設定星期、時間與物品。</p>
+      </section>
+
+      <section class="privacy-note">
+        <strong>隱私：</strong>攝影機影像與 YOLO 辨識都在你的瀏覽器內處理，不會上傳。
+      </section>
+    </main>
+
+    <dialog id="ringing-dialog" class="ringing-dialog">
+      <div class="ringing-content">
+        <p class="eyebrow">物品掃描鬧鐘</p>
+        <h2>鬧鐘響起</h2>
+        <p id="ringing-instruction" class="ringing-instruction"></p>
+        <p id="ringing-status" class="status" role="status" aria-live="polite">正在啟動攝影機與辨識…</p>
+        <p id="elapsed" class="elapsed">已經過 0 秒</p>
+        <video id="camera-preview" autoplay muted playsinline></video>
+        <button id="confirm-alarm" class="primary-button" type="button" disabled>確認並回到設定畫面</button>
+      </div>
+    </dialog>
+
+    <script
+      src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js"
+      crossorigin="anonymous"
+    ></script>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>
