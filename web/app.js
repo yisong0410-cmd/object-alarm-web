@@ -7,6 +7,8 @@ const elements = {
   objectPicker: document.getElementById("object-picker"),
   cameraPicker: document.getElementById("camera-picker"),
   cameraHelp: document.getElementById("camera-help"),
+  alarmSoundPicker: document.getElementById("alarm-sound-picker"),
+  previewAlarmSound: document.getElementById("preview-alarm-sound"),
   toggleAlarm: document.getElementById("toggle-alarm"),
   status: document.getElementById("status"),
   dialog: document.getElementById("ringing-dialog"),
@@ -16,6 +18,28 @@ const elements = {
   preview: document.getElementById("camera-preview"),
   switchCamera: document.getElementById("switch-camera"),
   confirm: document.getElementById("confirm-alarm"),
+  confettiLayer: document.getElementById("confetti-layer"),
+};
+
+const ALARM_SOUNDS = {
+  classic: {
+    label: "經典提醒",
+    frequencies: [880, 880, 880],
+    duration: 0.45,
+    gap: 0.28,
+  },
+  gentle: {
+    label: "柔和鈴聲",
+    frequencies: [523, 659, 784],
+    duration: 0.38,
+    gap: 0.18,
+  },
+  energetic: {
+    label: "活力警報",
+    frequencies: [880, 660, 880, 660],
+    duration: 0.22,
+    gap: 0.12,
+  },
 };
 
 class AlarmWebApp {
@@ -25,6 +49,7 @@ class AlarmWebApp {
     this.selectedItemId = 0;
     this.selectedItemLabel = "";
     this.cameraFacingMode = "user";
+    this.alarmSound = "classic";
     this.stream = null;
     this.detector = new YoloDetector();
     this.detectTimer = null;
@@ -33,8 +58,10 @@ class AlarmWebApp {
     this.audioContext = null;
     this.isRinging = false;
     this.isDetecting = false;
+    this.alarmToneTimer = null;
     this._bind();
     this._renderOptions();
+    this._renderSoundOptions();
     this._restoreState();
     this._renderCameraOptions();
     window.setInterval(() => this._checkAlarm(), 250);
@@ -43,6 +70,10 @@ class AlarmWebApp {
   _bind() {
     elements.toggleAlarm.addEventListener("click", () => this._toggleAlarm());
     elements.switchCamera.addEventListener("click", () => this._switchCamera());
+    elements.previewAlarmSound.addEventListener(
+      "click",
+      () => this._previewAlarmSound(),
+    );
     elements.confirm.addEventListener("click", () => this._confirmAlarm());
     elements.dialog.addEventListener("cancel", (event) => event.preventDefault());
   }
@@ -87,6 +118,10 @@ class AlarmWebApp {
       this.cameraFacingMode = "environment";
       elements.cameraPicker.value = "environment";
     }
+    if (ALARM_SOUNDS[saved.alarmSound]) {
+      this.alarmSound = saved.alarmSound;
+    }
+    elements.alarmSoundPicker.value = this.alarmSound;
   }
 
   _renderCameraOptions() {
@@ -102,6 +137,16 @@ class AlarmWebApp {
       elements.cameraPicker.append(option);
     });
     elements.cameraPicker.value = this.cameraFacingMode;
+  }
+
+  _renderSoundOptions() {
+    Object.entries(ALARM_SOUNDS).forEach(([value, preset]) => {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = preset.label;
+      elements.alarmSoundPicker.append(option);
+    });
+    elements.alarmSoundPicker.value = this.alarmSound;
   }
 
   _toggleAlarm() {
@@ -124,12 +169,14 @@ class AlarmWebApp {
       this.selectedItemId = Number(elements.objectPicker.value);
       this.selectedItemLabel = elements.objectPicker.selectedOptions[0].textContent;
       this.cameraFacingMode = elements.cameraPicker.value;
+      this.alarmSound = elements.alarmSoundPicker.value;
 
       localStorage.setItem("object-alarm-settings", JSON.stringify({
         time: elements.alarmTime.value,
         objectId: this.selectedItemId,
         days: this.selectedDays,
         cameraFacingMode: this.cameraFacingMode,
+        alarmSound: this.alarmSound,
       }));
       this._prepareAudio();
       this._setControlsEnabled(false);
@@ -152,6 +199,8 @@ class AlarmWebApp {
     elements.alarmTime.disabled = !enabled;
     elements.objectPicker.disabled = !enabled;
     elements.cameraPicker.disabled = !enabled;
+    elements.alarmSoundPicker.disabled = !enabled;
+    elements.previewAlarmSound.disabled = !enabled;
     elements.weekdayOptions.querySelectorAll("input").forEach((checkbox) => {
       checkbox.disabled = !enabled;
     });
@@ -252,7 +301,7 @@ class AlarmWebApp {
     try {
       const found = await this.detector.detect(elements.preview, this.selectedItemId);
       if (found.length) {
-        this._onDetected();
+        await this._onDetected();
       }
     } catch (error) {
       this._showError(error.message);
@@ -261,17 +310,21 @@ class AlarmWebApp {
     }
   }
 
-  _onDetected() {
+  async _onDetected() {
     window.clearInterval(this.detectTimer);
     this.detectTimer = null;
     this.isRinging = false;
-    this._stopAudio();
+    await this._stopAudio();
     window.clearInterval(this.elapsedTimer);
     const seconds = Math.floor((performance.now() - this.ringingStartedAt) / 1000);
     elements.ringingStatus.textContent =
       `已辨識到「${this.selectedItemLabel}」，鬧鐘已關閉。`;
     elements.elapsed.textContent = `你花了 ${seconds} 秒關掉鬧鐘`;
     elements.confirm.disabled = false;
+    elements.dialog.classList.add("celebrating");
+    elements.ringingInstruction.textContent = "掃描成功！太棒了！";
+    this._launchConfetti();
+    this._playSuccessSound();
   }
 
   _showError(message) {
@@ -287,6 +340,8 @@ class AlarmWebApp {
   _confirmAlarm() {
     this._stopCamera();
     elements.dialog.close();
+    elements.dialog.classList.remove("celebrating");
+    elements.confettiLayer.replaceChildren();
     elements.toggleAlarm.textContent = "取消鬧鐘";
     this._setControlsEnabled(false);
     elements.status.textContent =
@@ -334,29 +389,96 @@ class AlarmWebApp {
     if (this.audioContext.state === "suspended") {
       await this.audioContext.resume();
     }
+    const preset = ALARM_SOUNDS[this.alarmSound] || ALARM_SOUNDS.classic;
+    let noteIndex = 0;
     const playTone = () => {
       if (!this.isRinging || !this.audioContext) {
         return;
       }
       const oscillator = this.audioContext.createOscillator();
       const gain = this.audioContext.createGain();
-      oscillator.frequency.value = 880;
+      oscillator.frequency.value = preset.frequencies[noteIndex % preset.frequencies.length];
+      noteIndex += 1;
       gain.gain.setValueAtTime(0.12, this.audioContext.currentTime);
       gain.gain.exponentialRampToValueAtTime(
         0.001,
-        this.audioContext.currentTime + 0.45,
+        this.audioContext.currentTime + preset.duration,
       );
       oscillator.connect(gain).connect(this.audioContext.destination);
       oscillator.start();
-      oscillator.stop(this.audioContext.currentTime + 0.5);
-      window.setTimeout(playTone, 750);
+      oscillator.stop(this.audioContext.currentTime + preset.duration + 0.05);
+      this.alarmToneTimer = window.setTimeout(
+        playTone,
+        (preset.duration + preset.gap) * 1000,
+      );
     };
     playTone();
   }
 
-  _stopAudio() {
+  async _previewAlarmSound() {
+    const context = this._createAudioContext();
+    if (!context) {
+      return;
+    }
+    if (context.state === "suspended") {
+      await context.resume();
+    }
+    const preset = ALARM_SOUNDS[elements.alarmSoundPicker.value];
+    this._playNotes(preset.frequencies, preset.duration, preset.gap);
+  }
+
+  async _playSuccessSound() {
+    const context = this._createAudioContext();
+    if (!context) {
+      return;
+    }
+    if (context.state === "suspended") {
+      await context.resume();
+    }
+    this._playNotes([523, 659, 784, 1046], 0.28, 0.08);
+  }
+
+  _playNotes(frequencies, duration, gap) {
+    const context = this.audioContext;
+    if (!context) {
+      return;
+    }
+    frequencies.forEach((frequency, index) => {
+      const startAt = context.currentTime + index * (duration + gap);
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      oscillator.frequency.value = frequency;
+      gain.gain.setValueAtTime(0.16, startAt);
+      gain.gain.exponentialRampToValueAtTime(0.001, startAt + duration);
+      oscillator.connect(gain).connect(context.destination);
+      oscillator.start(startAt);
+      oscillator.stop(startAt + duration + 0.05);
+    });
+  }
+
+  _launchConfetti() {
+    elements.confettiLayer.replaceChildren();
+    const colors = ["#facc15", "#fb7185", "#34d399", "#60a5fa", "#a78bfa"];
+    for (let index = 0; index < 90; index += 1) {
+      const piece = document.createElement("span");
+      piece.className = "confetti-piece";
+      piece.style.left = `${Math.random() * 100}%`;
+      piece.style.background = colors[index % colors.length];
+      piece.style.setProperty("--duration", `${2.4 + Math.random() * 1.8}s`);
+      piece.style.setProperty("--delay", `${Math.random() * 0.55}s`);
+      piece.style.setProperty("--drift", `${-90 + Math.random() * 180}px`);
+      elements.confettiLayer.append(piece);
+    }
+    window.setTimeout(() => elements.confettiLayer.replaceChildren(), 4800);
+  }
+
+  async _stopAudio() {
+    if (this.alarmToneTimer !== null) {
+      window.clearTimeout(this.alarmToneTimer);
+      this.alarmToneTimer = null;
+    }
     if (this.audioContext && this.audioContext.state === "running") {
-      this.audioContext.suspend();
+      await this.audioContext.suspend();
     }
   }
 }

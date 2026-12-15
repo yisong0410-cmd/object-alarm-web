@@ -43,6 +43,13 @@
             </label>
             <p id="camera-help" class="hint">手機通常可選前置或後置鏡頭；桌面會使用預設攝影機。</p>
           </div>
+          <div class="sound-settings">
+            <label class="field">
+              <span>鬧鈴聲</span>
+              <select id="alarm-sound-picker"></select>
+            </label>
+            <button id="preview-alarm-sound" class="secondary-button" type="button">試聽鬧鈴聲</button>
+          </div>
         </details>
 
         <button id="toggle-alarm" class="primary-button" type="button">設定鬧鐘</button>
@@ -55,6 +62,7 @@
     </main>
 
     <dialog id="ringing-dialog" class="ringing-dialog">
+      <div id="confetti-layer" aria-hidden="true"></div>
       <div class="ringing-content">
         <p class="eyebrow">物品掃描鬧鐘</p>
         <h2>鬧鐘響起</h2>

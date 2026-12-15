@@ -132,6 +132,11 @@ summary {
   padding: 16px;
 }
 
+.sound-settings {
+  padding: 16px;
+  border-top: 1px solid #e2e8f0;
+}
+
 .hint {
   margin: 8px 0 0;
   color: #64748b;
@@ -178,6 +183,7 @@ summary {
 }
 
 .ringing-dialog {
+  position: relative;
   width: min(760px, calc(100% - 24px));
   max-height: calc(100vh - 24px);
   padding: 0;
@@ -192,6 +198,8 @@ summary {
 }
 
 .ringing-content {
+  position: relative;
+  z-index: 1;
   padding: 28px;
   text-align: center;
 }
@@ -228,6 +236,41 @@ summary {
 #switch-camera {
   width: 100%;
   margin: 0 0 12px;
+}
+
+#confetti-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.confetti-piece {
+  position: absolute;
+  top: -24px;
+  width: 10px;
+  height: 18px;
+  border-radius: 2px;
+  animation: confetti-fall var(--duration) ease-in var(--delay) forwards;
+}
+
+.ringing-dialog.celebrating {
+  box-shadow:
+    0 28px 80px rgba(15, 23, 42, 0.35),
+    0 0 0 5px rgba(250, 204, 21, 0.55);
+}
+
+.ringing-dialog.celebrating .ringing-instruction {
+  color: #4338ca;
+  font-size: 1.45rem;
+}
+
+@keyframes confetti-fall {
+  to {
+    transform: translate3d(var(--drift), 115vh, 0) rotate(720deg);
+    opacity: 0.15;
+  }
 }
 
 @media (max-width: 620px) {
