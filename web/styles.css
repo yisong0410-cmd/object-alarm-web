@@ -143,6 +143,23 @@ summary {
   font-size: 0.9rem;
 }
 
+.random-object-note {
+  padding: 12px 14px;
+  margin: 0 0 20px;
+  border-radius: 10px;
+  background: #eef2ff;
+  color: #3730a3;
+  font-weight: 700;
+}
+
+.custom-sound-field {
+  margin-top: 18px;
+}
+
+.custom-sound-field input {
+  width: 100%;
+}
+
 .primary-button,
 .secondary-button {
   min-height: 44px;
@@ -218,6 +235,77 @@ summary {
   font-size: 1.35rem;
   font-weight: 800;
   color: #4338ca;
+}
+
+.draw-panel {
+  margin: 14px 0 20px;
+}
+
+.draw-panel h3 {
+  margin: 0 0 12px;
+  font-size: 1.35rem;
+}
+
+.wheel-container {
+  position: relative;
+  width: min(320px, 85vw);
+  aspect-ratio: 1;
+  margin: 0 auto 18px;
+}
+
+.draw-wheel {
+  position: absolute;
+  inset: 20px;
+  border: 8px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 10px 28px rgba(30, 41, 59, 0.25);
+  will-change: transform;
+}
+
+.wheel-labels {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+}
+
+.wheel-label {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 74px;
+  margin: -12px 0 0 -37px;
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 800;
+  line-height: 1.15;
+  text-align: center;
+  text-shadow: 0 1px 3px rgba(15, 23, 42, 0.85);
+}
+
+.wheel-pointer {
+  position: absolute;
+  z-index: 3;
+  top: 2px;
+  left: 50%;
+  width: 0;
+  height: 0;
+  border-left: 15px solid transparent;
+  border-right: 15px solid transparent;
+  border-top: 26px solid #f97316;
+  transform: translateX(-50%);
+  filter: drop-shadow(0 2px 2px rgba(15, 23, 42, 0.35));
+}
+
+.draw-result {
+  min-height: 32px;
+  margin: 0 0 14px;
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: #4338ca;
+}
+
+.camera-stage[hidden] {
+  display: none;
 }
 
 #camera-preview {

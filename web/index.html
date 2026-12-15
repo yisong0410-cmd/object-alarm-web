@@ -29,10 +29,9 @@
           <input id="alarm-time" type="time" required>
         </label>
 
-        <label class="field">
-          <span>解除鬧鐘需要掃描的物品</span>
-          <select id="object-picker"></select>
-        </label>
+        <p class="random-object-note">
+          鬧鐘響起後，會從 COCO 物品中隨機抽選掃描目標。
+        </p>
 
         <details id="camera-settings">
           <summary>進階設定：攝影機</summary>
@@ -49,6 +48,11 @@
               <select id="alarm-sound-picker"></select>
             </label>
             <button id="preview-alarm-sound" class="secondary-button" type="button">試聽鬧鈴聲</button>
+            <label class="field custom-sound-field">
+              <span>上傳自訂音效（MP3／M4A／WAV，最多 15 MB）</span>
+              <input id="custom-alarm-file" type="file" accept="audio/*">
+            </label>
+            <p id="custom-sound-help" class="hint">尚未上傳自訂音效。</p>
           </div>
         </details>
 
@@ -68,9 +72,22 @@
         <h2>鬧鐘響起</h2>
         <p id="ringing-instruction" class="ringing-instruction"></p>
         <p id="ringing-status" class="status" role="status" aria-live="polite">正在啟動攝影機與辨識…</p>
-        <p id="elapsed" class="elapsed">已經過 0 秒</p>
-        <video id="camera-preview" autoplay muted playsinline></video>
-        <button id="switch-camera" class="secondary-button" type="button">切換前後鏡頭</button>
+        <section id="draw-panel" class="draw-panel">
+          <h3>抽選掃描物品</h3>
+          <div class="wheel-container">
+            <span class="wheel-pointer" aria-hidden="true"></span>
+            <div id="draw-wheel" class="draw-wheel">
+              <div id="wheel-labels" class="wheel-labels"></div>
+            </div>
+          </div>
+          <p id="draw-result" class="draw-result">轉盤抽選中…</p>
+          <button id="confirm-draw" class="primary-button" type="button" disabled>確定物品並開始計時</button>
+        </section>
+        <section id="camera-stage" class="camera-stage" hidden>
+          <p id="elapsed" class="elapsed">計時尚未開始</p>
+          <video id="camera-preview" autoplay muted playsinline></video>
+          <button id="switch-camera" class="secondary-button" type="button">切換前後鏡頭</button>
+        </section>
         <button id="confirm-alarm" class="primary-button" type="button" disabled>確認並回到設定畫面</button>
       </div>
     </dialog>

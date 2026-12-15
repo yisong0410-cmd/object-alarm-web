@@ -1,20 +1,28 @@
 import { COCO_LABELS, YoloDetector } from "./detector.js";
+import { pickRandomObjectIds, randomInt } from "./random.js";
 import { getNextAlarm, parseTime, WEEKDAYS } from "./schedule.js";
 
 const elements = {
   weekdayOptions: document.getElementById("weekday-options"),
   alarmTime: document.getElementById("alarm-time"),
-  objectPicker: document.getElementById("object-picker"),
   cameraPicker: document.getElementById("camera-picker"),
   cameraHelp: document.getElementById("camera-help"),
   alarmSoundPicker: document.getElementById("alarm-sound-picker"),
   previewAlarmSound: document.getElementById("preview-alarm-sound"),
+  customAlarmFile: document.getElementById("custom-alarm-file"),
+  customSoundHelp: document.getElementById("custom-sound-help"),
   toggleAlarm: document.getElementById("toggle-alarm"),
   status: document.getElementById("status"),
   dialog: document.getElementById("ringing-dialog"),
   ringingInstruction: document.getElementById("ringing-instruction"),
   ringingStatus: document.getElementById("ringing-status"),
   elapsed: document.getElementById("elapsed"),
+  drawPanel: document.getElementById("draw-panel"),
+  drawWheel: document.getElementById("draw-wheel"),
+  wheelLabels: document.getElementById("wheel-labels"),
+  drawResult: document.getElementById("draw-result"),
+  confirmDraw: document.getElementById("confirm-draw"),
+  cameraStage: document.getElementById("camera-stage"),
   preview: document.getElementById("camera-preview"),
   switchCamera: document.getElementById("switch-camera"),
   confirm: document.getElementById("confirm-alarm"),
@@ -50,6 +58,9 @@ class AlarmWebApp {
     this.selectedItemLabel = "";
     this.cameraFacingMode = "user";
     this.alarmSound = "classic";
+    this.customSoundName = "";
+    this.customSoundAudio = null;
+    this.customSoundUrl = "";
     this.stream = null;
     this.detector = new YoloDetector();
     this.detectTimer = null;
@@ -59,11 +70,13 @@ class AlarmWebApp {
     this.isRinging = false;
     this.isDetecting = false;
     this.alarmToneTimer = null;
+    this._drawnItemId = null;
     this._bind();
     this._renderOptions();
     this._renderSoundOptions();
     this._restoreState();
     this._renderCameraOptions();
+    this._restoreCustomSound();
     window.setInterval(() => this._checkAlarm(), 250);
   }
 
@@ -73,6 +86,11 @@ class AlarmWebApp {
     elements.previewAlarmSound.addEventListener(
       "click",
       () => this._previewAlarmSound(),
+    );
+    elements.confirmDraw.addEventListener("click", () => this._confirmDraw());
+    elements.customAlarmFile.addEventListener(
+      "change",
+      (event) => this._handleCustomSoundUpload(event),
     );
     elements.confirm.addEventListener("click", () => this._confirmAlarm());
     elements.dialog.addEventListener("cancel", (event) => event.preventDefault());
@@ -89,12 +107,6 @@ class AlarmWebApp {
       elements.weekdayOptions.append(option);
     });
 
-    COCO_LABELS.forEach((label, index) => {
-      const option = document.createElement("option");
-      option.value = String(index);
-      option.textContent = label;
-      elements.objectPicker.append(option);
-    });
   }
 
   _restoreState() {
@@ -105,9 +117,6 @@ class AlarmWebApp {
       const next = new Date(Date.now() + 60000);
       elements.alarmTime.value =
         `${String(next.getHours()).padStart(2, "0")}:${String(next.getMinutes()).padStart(2, "0")}`;
-    }
-    if (saved.objectId !== undefined) {
-      elements.objectPicker.value = String(saved.objectId);
     }
     if (saved.days && saved.days.length) {
       [...elements.weekdayOptions.querySelectorAll("input")].forEach((checkbox) => {
@@ -120,7 +129,10 @@ class AlarmWebApp {
     }
     if (ALARM_SOUNDS[saved.alarmSound]) {
       this.alarmSound = saved.alarmSound;
+    } else if (saved.alarmSound === "custom") {
+      this.alarmSound = "custom";
     }
+    this.customSoundName = saved.customSoundName || "";
     elements.alarmSoundPicker.value = this.alarmSound;
   }
 
@@ -146,7 +158,130 @@ class AlarmWebApp {
       option.textContent = preset.label;
       elements.alarmSoundPicker.append(option);
     });
+    const customOption = document.createElement("option");
+    customOption.value = "custom";
+    customOption.textContent = "自訂上傳";
+    elements.alarmSoundPicker.append(customOption);
     elements.alarmSoundPicker.value = this.alarmSound;
+  }
+
+  _updateCustomSoundOptionLabel() {
+    const customOption = [...elements.alarmSoundPicker.options]
+      .find((option) => option.value === "custom");
+    if (customOption) {
+      customOption.textContent = this.customSoundName
+        ? `自訂上傳：${this.customSoundName}`
+        : "自訂上傳";
+    }
+  }
+
+  async _openCustomSoundDB() {
+    if (!globalThis.indexedDB) {
+      throw new Error("此瀏覽器不支援自訂音效儲存。");
+    }
+    return new Promise((resolve, reject) => {
+      const request = globalThis.indexedDB.open("object-alarm-sounds", 1);
+      request.onupgradeneeded = () => {
+        request.result.createObjectStore("sounds");
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+  }
+
+  async _saveCustomSoundBlob(blob) {
+    const database = await this._openCustomSoundDB();
+    const transaction = database.transaction("sounds", "readwrite");
+    transaction.objectStore("sounds").put(blob, "alarm");
+    await new Promise((resolve, reject) => {
+      transaction.oncomplete = resolve;
+      transaction.onerror = () => reject(transaction.error);
+    });
+    database.close();
+  }
+
+  async _loadCustomSoundBlob() {
+    const database = await this._openCustomSoundDB();
+    const transaction = database.transaction("sounds", "readonly");
+    const request = transaction.objectStore("sounds").get("alarm");
+    const blob = await new Promise((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    database.close();
+    return blob;
+  }
+
+  _setCustomSoundBlob(blob) {
+    if (this.customSoundUrl) {
+      URL.revokeObjectURL(this.customSoundUrl);
+    }
+    this.customSoundUrl = URL.createObjectURL(blob);
+    this.customSoundAudio = new Audio(this.customSoundUrl);
+    this.customSoundAudio.preload = "auto";
+    this.customSoundAudio.loop = true;
+  }
+
+  async _restoreCustomSound() {
+    try {
+      const blob = await this._loadCustomSoundBlob();
+      if (blob) {
+        this._setCustomSoundBlob(blob);
+        elements.customSoundHelp.textContent =
+          `已載入：${this.customSoundName || "自訂音效"}`;
+      }
+      this._updateCustomSoundOptionLabel();
+    } catch (error) {
+      elements.customSoundHelp.textContent =
+        `自訂音效暫時無法載入：${error.message}`;
+    }
+  }
+
+  async _ensureCustomSound() {
+    if (this.customSoundAudio) {
+      return;
+    }
+    const blob = await this._loadCustomSoundBlob();
+    if (!blob) {
+      throw new Error("尚未上傳自訂音效。");
+    }
+    this._setCustomSoundBlob(blob);
+  }
+
+  async _handleCustomSoundUpload(event) {
+    const file = event.target.files[0];
+    if (!file) {
+      return;
+    }
+    const allowedExtension = /\.(mp3|m4a|wav)$/i.test(file.name);
+    if (!file.type.startsWith("audio/") && !allowedExtension) {
+      elements.customSoundHelp.textContent = "請上傳 MP3、M4A 或 WAV 音效。";
+      return;
+    }
+    if (file.size > 15 * 1024 * 1024) {
+      elements.customSoundHelp.textContent = "音效檔案不能超過 15 MB。";
+      return;
+    }
+
+    try {
+      await this._saveCustomSoundBlob(file);
+      this._setCustomSoundBlob(file);
+      this.customSoundName = file.name;
+      this.alarmSound = "custom";
+      elements.alarmSoundPicker.value = "custom";
+      this._updateCustomSoundOptionLabel();
+      elements.customSoundHelp.textContent =
+        `已儲存：${this.customSoundName}`;
+      const saved = JSON.parse(
+        localStorage.getItem("object-alarm-settings") || "{}",
+      );
+      saved.alarmSound = "custom";
+      saved.customSoundName = this.customSoundName;
+      localStorage.setItem("object-alarm-settings", JSON.stringify(saved));
+    } catch (error) {
+      elements.customSoundHelp.textContent =
+        `自訂音效儲存失敗：${error.message}`;
+    }
   }
 
   _toggleAlarm() {
@@ -166,23 +301,21 @@ class AlarmWebApp {
         this.selectedDays,
         elements.alarmTime.value,
       );
-      this.selectedItemId = Number(elements.objectPicker.value);
-      this.selectedItemLabel = elements.objectPicker.selectedOptions[0].textContent;
       this.cameraFacingMode = elements.cameraPicker.value;
       this.alarmSound = elements.alarmSoundPicker.value;
 
       localStorage.setItem("object-alarm-settings", JSON.stringify({
         time: elements.alarmTime.value,
-        objectId: this.selectedItemId,
         days: this.selectedDays,
         cameraFacingMode: this.cameraFacingMode,
         alarmSound: this.alarmSound,
+        customSoundName: this.customSoundName,
       }));
       this._prepareAudio();
       this._setControlsEnabled(false);
       elements.toggleAlarm.textContent = "取消鬧鐘";
       elements.status.textContent =
-        `鬧鐘已設定：每週${this.selectedDays.map((day) => WEEKDAYS[day - 1]).join("、")} ${elements.alarmTime.value}，掃描「${this.selectedItemLabel}」。`;
+        `鬧鐘已設定：每週${this.selectedDays.map((day) => WEEKDAYS[day - 1]).join("、")} ${elements.alarmTime.value}，響鈴後將隨機抽選掃描物品。`;
     } catch (error) {
       elements.status.textContent = error.message;
     }
@@ -197,10 +330,10 @@ class AlarmWebApp {
 
   _setControlsEnabled(enabled) {
     elements.alarmTime.disabled = !enabled;
-    elements.objectPicker.disabled = !enabled;
     elements.cameraPicker.disabled = !enabled;
     elements.alarmSoundPicker.disabled = !enabled;
     elements.previewAlarmSound.disabled = !enabled;
+    elements.customAlarmFile.disabled = !enabled;
     elements.weekdayOptions.querySelectorAll("input").forEach((checkbox) => {
       checkbox.disabled = !enabled;
     });
@@ -219,16 +352,85 @@ class AlarmWebApp {
 
   async _startRinging() {
     this.isRinging = true;
-    this.ringingStartedAt = performance.now();
+    this.ringingStartedAt = 0;
+    this._drawnItemId = null;
     elements.ringingInstruction.textContent =
-      `請將「${this.selectedItemLabel}」放到攝影機前。`;
-    elements.ringingStatus.textContent = "正在啟動攝影機與辨識…";
-    elements.elapsed.textContent = "已經過 0 秒";
+      "鬧鐘響起！先抽選今天要掃描的物品。";
+    elements.ringingStatus.textContent = "轉盤抽選中…";
+    elements.elapsed.textContent = "計時尚未開始";
+    elements.drawResult.textContent = "轉盤抽選中…";
+    elements.confirmDraw.disabled = true;
+    elements.drawPanel.hidden = false;
+    elements.cameraStage.hidden = true;
     elements.confirm.disabled = true;
     elements.dialog.showModal();
-    this._startElapsedTimer();
-    this._startAudio();
+    this._startAudio().catch((error) => {
+      elements.ringingStatus.textContent = `鬧鈴音效無法播放：${error.message}`;
+    });
+    this._startObjectDraw();
+  }
 
+  async _startObjectDraw() {
+    const candidates = pickRandomObjectIds();
+    const selectedIndex = randomInt(candidates.length);
+    const selectedId = candidates[selectedIndex];
+    const colors = [
+      "#4f46e5", "#db2777", "#ea580c", "#0891b2", "#16a34a", "#7c3aed",
+      "#dc2626", "#0284c7", "#65a30d", "#c026d3", "#ca8a04", "#0d9488",
+    ];
+    const segmentSize = 360 / candidates.length;
+    const gradientStops = colors.map((color, index) =>
+      `${color} ${index * segmentSize}deg ${(index + 1) * segmentSize}deg`
+    ).join(", ");
+    elements.drawWheel.style.background =
+      `conic-gradient(from -${segmentSize / 2}deg, ${gradientStops})`;
+    elements.wheelLabels.replaceChildren();
+
+    candidates.forEach((itemId, index) => {
+      const label = document.createElement("span");
+      label.className = "wheel-label";
+      label.textContent = COCO_LABELS[itemId];
+      const angle = index * segmentSize;
+      label.style.transform =
+        `rotate(${angle}deg) translateY(-106px) rotate(${-angle}deg)`;
+      elements.wheelLabels.append(label);
+    });
+
+    elements.drawWheel.style.transition = "none";
+    elements.drawWheel.style.transform = "rotate(0deg)";
+    elements.drawWheel.offsetHeight;
+    elements.drawWheel.style.transition =
+      "transform 3.2s cubic-bezier(0.12, 0.72, 0.12, 1)";
+    const finalRotation = 6 * 360 - selectedIndex * segmentSize;
+    elements.drawWheel.style.transform = `rotate(${finalRotation}deg)`;
+
+    window.setTimeout(() => {
+      this._drawnItemId = selectedId;
+      elements.drawResult.textContent =
+        `抽到「${COCO_LABELS[selectedId]}」！`;
+      elements.ringingStatus.textContent =
+        "抽選完成，請確認物品後開始計時。";
+      elements.confirmDraw.disabled = false;
+    }, 3300);
+  }
+
+  _confirmDraw() {
+    if (this._drawnItemId === null) {
+      return;
+    }
+    this.selectedItemId = this._drawnItemId;
+    this.selectedItemLabel = COCO_LABELS[this.selectedItemId];
+    elements.drawPanel.hidden = true;
+    elements.cameraStage.hidden = false;
+    elements.ringingInstruction.textContent =
+      `請將「${this.selectedItemLabel}」放到攝影機前。`;
+    elements.ringingStatus.textContent = "計時開始，正在啟動攝影機與辨識…";
+    this.ringingStartedAt = performance.now();
+    this._startElapsedTimer();
+    this._beginDetection();
+  }
+
+  async _beginDetection() {
     try {
       await this._openCamera();
       elements.ringingStatus.textContent = "攝影機已開啟，正在載入 YOLO 模型…";
@@ -381,6 +583,13 @@ class AlarmWebApp {
   }
 
   async _startAudio() {
+    if (this.alarmSound === "custom") {
+      await this._ensureCustomSound();
+      this.customSoundAudio.loop = true;
+      this.customSoundAudio.currentTime = 0;
+      await this.customSoundAudio.play();
+      return;
+    }
     const context = this._createAudioContext();
     if (!context) {
       return;
@@ -416,6 +625,21 @@ class AlarmWebApp {
   }
 
   async _previewAlarmSound() {
+    if (elements.alarmSoundPicker.value === "custom") {
+      try {
+        await this._ensureCustomSound();
+        this.customSoundAudio.loop = false;
+        this.customSoundAudio.currentTime = 0;
+        await this.customSoundAudio.play();
+        this.customSoundAudio.onended = () => {
+          this.customSoundAudio.loop = true;
+        };
+      } catch (error) {
+        elements.customSoundHelp.textContent =
+          `無法試聽自訂音效：${error.message}`;
+      }
+      return;
+    }
     const context = this._createAudioContext();
     if (!context) {
       return;
@@ -473,6 +697,11 @@ class AlarmWebApp {
   }
 
   async _stopAudio() {
+    if (this.customSoundAudio) {
+      this.customSoundAudio.pause();
+      this.customSoundAudio.currentTime = 0;
+      this.customSoundAudio.loop = true;
+    }
     if (this.alarmToneTimer !== null) {
       window.clearTimeout(this.alarmToneTimer);
       this.alarmToneTimer = null;
